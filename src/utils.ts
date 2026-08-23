@@ -39,7 +39,7 @@ function escapeCsvCell(value: string | number): string {
 
 export function expensesToCsv(expenses: Expense[], categories: Category[]): string {
   const names = new Map(categories.map((category) => [category.id, category.name]))
-  const headers = ['日付', '金額', 'カテゴリ', '支払い方法', 'メモ', '支払額', '返金額', '実質負担額']
+  const headers = ['日付', '金額', 'カテゴリ', '利用先', '支払い方法', 'メモ', '支払額', '返金額', '実質負担額']
   const rows = expenses
     .slice()
     .sort((a, b) => b.date.localeCompare(a.date))
@@ -47,6 +47,7 @@ export function expensesToCsv(expenses: Expense[], categories: Category[]): stri
       expense.date,
       expense.amount,
       names.get(expense.categoryId) ?? '削除済みカテゴリ',
+      expense.place ?? '',
       expense.paymentMethod,
       expense.memo,
       expense.amount,
