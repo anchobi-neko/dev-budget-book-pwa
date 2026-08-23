@@ -27,4 +27,11 @@ export interface Budget {
   amount: number
 }
 
+export interface BackupData {
+  expenses: Expense[]
+  categories: Category[]
+  budgets: Budget[]
+  paymentMethods: PaymentMethod[]
+}
+
 export type ViewName = 'dashboard' | 'expense' | 'budget' | 'settings'

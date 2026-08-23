@@ -1,5 +1,5 @@
-import { FormEvent, useState } from 'react'
-import { Check, ChevronRight, Download, HardDrive, Home, Pencil, Plus, ShieldCheck, Trash2, X } from 'lucide-react'
+import { ChangeEvent, FormEvent, useRef, useState } from 'react'
+import { Archive, Check, ChevronRight, Download, FileUp, HardDrive, Home, Pencil, Plus, ShieldCheck, Trash2, X } from 'lucide-react'
 import type { Category, PaymentMethod } from '../types'
 
 interface SettingsViewProps {
@@ -13,6 +13,8 @@ interface SettingsViewProps {
   onRenamePaymentMethod: (id: string, name: string) => Promise<void>
   onDeletePaymentMethod: (id: string) => Promise<boolean>
   onExportCsv: () => void
+  onExportBackup: () => Promise<void>
+  onImportBackup: (file: File) => Promise<void>
 }
 
 interface EditableListProps {
@@ -110,6 +112,24 @@ function EditableList({ items, addLabel, placeholder, onAdd, onRename, onDelete 
 }
 
 export default function SettingsView(props: SettingsViewProps) {
+  const backupInput = useRef<HTMLInputElement>(null)
+  const [restoring, setRestoring] = useState(false)
+
+  async function handleBackupFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || !window.confirm('現在の支出・予算・設定を、バックアップの内容に置き換えますか？')) return
+
+    setRestoring(true)
+    try {
+      await props.onImportBackup(file)
+    } catch {
+      // The parent displays a specific validation message.
+    } finally {
+      setRestoring(false)
+    }
+  }
+
   return (
     <div className="page settings-page">
       <header className="page-header">
@@ -158,6 +178,17 @@ export default function SettingsView(props: SettingsViewProps) {
             <div className="settings-icon"><HardDrive size={19} /></div>
             <div><h2>データ</h2><p>{props.expenseCount}件の支出を端末内に保存中</p></div>
           </div>
+          <button className="settings-menu-row" onClick={props.onExportBackup}>
+            <span className="settings-menu-icon"><Archive size={18} /></span>
+            <span><strong>全データをバックアップ</strong><small>ファイル、iCloud Drive、Google Driveなどに保存</small></span>
+            <ChevronRight size={18} />
+          </button>
+          <button className="settings-menu-row" onClick={() => backupInput.current?.click()} disabled={restoring}>
+            <span className="settings-menu-icon"><FileUp size={18} /></span>
+            <span><strong>{restoring ? '復元しています…' : 'バックアップから復元'}</strong><small>支出・予算・カテゴリ・支払い方法をまとめて復元</small></span>
+            <ChevronRight size={18} />
+          </button>
+          <input ref={backupInput} className="sr-only" type="file" accept="application/json,.json" onChange={handleBackupFile} />
           <button className="settings-menu-row" onClick={props.onExportCsv}>
             <span className="settings-menu-icon"><Download size={18} /></span>
             <span><strong>CSVを書き出す</strong><small>バックアップや表計算での分析に</small></span>
@@ -165,7 +196,7 @@ export default function SettingsView(props: SettingsViewProps) {
           </button>
           <div className="privacy-panel">
             <ShieldCheck size={20} />
-            <div><strong>外部送信なし</strong><p>家計データはこの端末のブラウザ内だけに保存され、サーバーには送信されません。</p></div>
+            <div><strong>通常は外部送信なし</strong><p>普段の家計データは端末内だけに保存されます。バックアップ時のみ、あなたが選んだ保存先へファイルを渡します。</p></div>
           </div>
         </section>
 
