@@ -1,4 +1,4 @@
-import type { Budget, Category, Expense, PaymentMethod } from './types'
+import type { BackupData, Budget, Category, Expense, PaymentMethod } from './types'
 
 const DB_NAME = 'yohaku-budget-db'
 const DB_VERSION = 1
@@ -96,6 +96,28 @@ async function remove(storeName: StoreName, id: string): Promise<void> {
   }
 }
 
+async function replaceAllData(data: BackupData): Promise<void> {
+  const database = await openDatabase()
+  const storeNames: StoreName[] = ['expenses', 'categories', 'budgets', 'paymentMethods']
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(storeNames, 'readwrite')
+      transaction.oncomplete = () => resolve()
+      transaction.onerror = () => reject(transaction.error)
+      transaction.onabort = () => reject(transaction.error ?? new Error('データの復元が中断されました'))
+
+      storeNames.forEach((storeName) => transaction.objectStore(storeName).clear())
+      data.expenses.forEach((expense) => transaction.objectStore('expenses').put(expense))
+      data.categories.forEach((category) => transaction.objectStore('categories').put(category))
+      data.budgets.forEach((budget) => transaction.objectStore('budgets').put(budget))
+      data.paymentMethods.forEach((method) => transaction.objectStore('paymentMethods').put(method))
+    })
+  } finally {
+    database.close()
+  }
+}
+
 export const budgetDb = {
   getExpenses: () => getAll<Expense>('expenses'),
   saveExpense: (expense: Expense) => put('expenses', expense),
@@ -108,5 +130,6 @@ export const budgetDb = {
   deleteBudget: (id: string) => remove('budgets', id),
   getPaymentMethods: () => getAll<PaymentMethod>('paymentMethods'),
   savePaymentMethod: (method: PaymentMethod) => put('paymentMethods', method),
-  deletePaymentMethod: (id: string) => remove('paymentMethods', id)
+  deletePaymentMethod: (id: string) => remove('paymentMethods', id),
+  replaceAllData
 }

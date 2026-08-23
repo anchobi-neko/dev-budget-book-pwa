@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { BarChart3, CircleDollarSign, Plus, SlidersHorizontal } from 'lucide-react'
 import { budgetDb, DEFAULT_CATEGORIES } from './db'
 import type { Budget, Category, Expense, PaymentMethod, ViewName } from './types'
+import { createBackup, readBackupFile } from './backup'
 import { expensesToCsv } from './utils'
 import Dashboard from './views/Dashboard'
 import ExpenseForm from './views/ExpenseForm'
@@ -34,6 +35,7 @@ export default function App() {
   const [toast, setToast] = useState('')
 
   useEffect(() => {
+    navigator.storage?.persist?.().catch(() => false)
     Promise.all([
       budgetDb.getExpenses(),
       budgetDb.getCategories(),
@@ -138,13 +140,58 @@ export default function App() {
       return
     }
     const blob = new Blob([`\uFEFF${expensesToCsv(expenses, categories)}`], { type: 'text/csv;charset=utf-8' })
+    downloadFile(blob, `yohaku-expenses-${new Date().toISOString().slice(0, 10)}.csv`)
+    showToast('CSVを書き出しました')
+  }
+
+  function downloadFile(blob: Blob, filename: string) {
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = `yohaku-expenses-${new Date().toISOString().slice(0, 10)}.csv`
+    anchor.download = filename
+    document.body.appendChild(anchor)
     anchor.click()
-    URL.revokeObjectURL(url)
-    showToast('CSVを書き出しました')
+    anchor.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  async function exportBackup() {
+    const filename = `yohaku-backup-${new Date().toISOString().slice(0, 10)}.json`
+    const file = new File([
+      createBackup({ expenses, categories, budgets, paymentMethods })
+    ], filename, { type: 'application/json' })
+
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: '余白のバックアップ',
+          text: '支出・予算・カテゴリ・支払い方法のバックアップです。'
+        })
+        showToast('バックアップを保存しました')
+        return
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+      }
+    }
+
+    downloadFile(file, filename)
+    showToast('バックアップを書き出しました')
+  }
+
+  async function importBackup(file: File) {
+    try {
+      const data = await readBackupFile(file)
+      await budgetDb.replaceAllData(data)
+      setExpenses(data.expenses)
+      setCategories(sortCategories(data.categories))
+      setBudgets(data.budgets)
+      setPaymentMethods(data.paymentMethods.sort((a, b) => a.name.localeCompare(b.name, 'ja')))
+      showToast('バックアップから復元しました')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'バックアップを復元できませんでした')
+      throw error
+    }
   }
 
   if (loading) {
@@ -199,6 +246,8 @@ export default function App() {
             onRenamePaymentMethod={renamePaymentMethod}
             onDeletePaymentMethod={deletePaymentMethod}
             onExportCsv={exportCsv}
+            onExportBackup={exportBackup}
+            onImportBackup={importBackup}
           />
         )}
       </main>
