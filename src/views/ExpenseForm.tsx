@@ -109,7 +109,9 @@ export default function ExpenseForm({ categories, paymentMethods, onSave }: Expe
           </label>
           <label className="field">
             <span>日付</span>
-            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} required />
+            <span className="date-input-shell">
+              <input type="date" value={date} onChange={(event) => setDate(event.target.value)} required />
+            </span>
           </label>
           <label className="field">
             <span>支払い方法</span>

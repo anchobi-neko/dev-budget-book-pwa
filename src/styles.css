@@ -341,7 +341,33 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   color: var(--ink);
   font-size: 12px;
 }
-.field input[type="date"] { display: block; min-width: 0; max-width: 100%; overflow: hidden; }
+.date-input-shell {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  overflow: hidden;
+  border: 1px solid #d9dad4;
+  border-radius: 11px;
+  background: #fff;
+  display: flex;
+  align-items: stretch;
+}
+.date-input-shell:focus-within { outline: 3px solid rgba(231, 105, 78, .25); outline-offset: 2px; }
+.field .date-input-shell input[type="date"] {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  margin: 0;
+  padding: 0 13px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: transparent;
+  box-shadow: none;
+}
 .full-field { grid-column: 1 / -1; }
 
 .split-card { transition: border-color .2s, background .2s; }
