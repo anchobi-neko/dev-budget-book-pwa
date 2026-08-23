@@ -1,0 +1,221 @@
+import { useEffect, useState } from 'react'
+import { BarChart3, CircleDollarSign, Plus, SlidersHorizontal } from 'lucide-react'
+import { budgetDb, DEFAULT_CATEGORIES } from './db'
+import type { Budget, Category, Expense, PaymentMethod, ViewName } from './types'
+import { expensesToCsv } from './utils'
+import Dashboard from './views/Dashboard'
+import ExpenseForm from './views/ExpenseForm'
+import BudgetView from './views/BudgetView'
+import SettingsView from './views/SettingsView'
+
+const navItems: Array<{ id: ViewName; label: string; icon: typeof BarChart3 }> = [
+  { id: 'dashboard', label: 'ホーム', icon: BarChart3 },
+  { id: 'expense', label: '支出入力', icon: Plus },
+  { id: 'budget', label: '予算', icon: CircleDollarSign },
+  { id: 'settings', label: '設定', icon: SlidersHorizontal }
+]
+
+function sortCategories(categories: Category[]) {
+  const defaultOrder = new Map(DEFAULT_CATEGORIES.map((category, index) => [category.id, index]))
+  return categories.slice().sort((a, b) => {
+    const aOrder = defaultOrder.get(a.id) ?? 999
+    const bOrder = defaultOrder.get(b.id) ?? 999
+    return aOrder === bOrder ? a.name.localeCompare(b.name, 'ja') : aOrder - bOrder
+  })
+}
+
+export default function App() {
+  const [view, setView] = useState<ViewName>('dashboard')
+  const [expenses, setExpenses] = useState<Expense[]>([])
+  const [categories, setCategories] = useState<Category[]>([])
+  const [budgets, setBudgets] = useState<Budget[]>([])
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([])
+  const [loading, setLoading] = useState(true)
+  const [toast, setToast] = useState('')
+
+  useEffect(() => {
+    Promise.all([
+      budgetDb.getExpenses(),
+      budgetDb.getCategories(),
+      budgetDb.getBudgets(),
+      budgetDb.getPaymentMethods()
+    ]).then(([expenseData, categoryData, budgetData, paymentData]) => {
+      setExpenses(expenseData)
+      setCategories(sortCategories(categoryData))
+      setBudgets(budgetData)
+      setPaymentMethods(paymentData.sort((a, b) => a.name.localeCompare(b.name, 'ja')))
+    }).catch(() => {
+      showToast('データを読み込めませんでした')
+    }).finally(() => setLoading(false))
+  }, [])
+
+  function showToast(message: string) {
+    setToast(message)
+    window.setTimeout(() => setToast(''), 2800)
+  }
+
+  async function addExpense(expense: Expense) {
+    await budgetDb.saveExpense(expense)
+    setExpenses((current) => [...current, expense])
+    showToast('支出を記録しました')
+    setView('dashboard')
+  }
+
+  async function deleteExpense(id: string) {
+    await budgetDb.deleteExpense(id)
+    setExpenses((current) => current.filter((expense) => expense.id !== id))
+    showToast('支出を削除しました')
+  }
+
+  async function saveBudgets(month: string, values: Record<string, number>) {
+    const records = categories.map((category) => ({
+      id: `${month}_${category.id}`,
+      month,
+      categoryId: category.id,
+      amount: Math.max(0, Math.round(values[category.id] || 0))
+    }))
+
+    await Promise.all(records.map((record) => record.amount > 0
+      ? budgetDb.saveBudget(record)
+      : budgetDb.deleteBudget(record.id)))
+
+    setBudgets((current) => [
+      ...current.filter((budget) => budget.month !== month),
+      ...records.filter((record) => record.amount > 0)
+    ])
+    showToast(`${month.replace('-', '年')}月の予算を保存しました`)
+  }
+
+  async function addCategory(name: string) {
+    const category = { id: `cat-${crypto.randomUUID()}`, name: name.trim() }
+    await budgetDb.saveCategory(category)
+    setCategories((current) => sortCategories([...current, category]))
+    showToast('カテゴリを追加しました')
+  }
+
+  async function renameCategory(id: string, name: string) {
+    const category = { id, name: name.trim() }
+    await budgetDb.saveCategory(category)
+    setCategories((current) => sortCategories(current.map((item) => item.id === id ? category : item)))
+    showToast('カテゴリ名を更新しました')
+  }
+
+  async function deleteCategory(id: string) {
+    if (expenses.some((expense) => expense.categoryId === id) || budgets.some((budget) => budget.categoryId === id)) {
+      showToast('支出または予算で使用中のカテゴリです')
+      return false
+    }
+    await budgetDb.deleteCategory(id)
+    setCategories((current) => current.filter((category) => category.id !== id))
+    showToast('カテゴリを削除しました')
+    return true
+  }
+
+  async function addPaymentMethod(name: string) {
+    const method = { id: `pay-${crypto.randomUUID()}`, name: name.trim() }
+    await budgetDb.savePaymentMethod(method)
+    setPaymentMethods((current) => [...current, method].sort((a, b) => a.name.localeCompare(b.name, 'ja')))
+    showToast('支払い方法を追加しました')
+  }
+
+  async function renamePaymentMethod(id: string, name: string) {
+    const method = { id, name: name.trim() }
+    await budgetDb.savePaymentMethod(method)
+    setPaymentMethods((current) => current.map((item) => item.id === id ? method : item).sort((a, b) => a.name.localeCompare(b.name, 'ja')))
+    showToast('支払い方法を更新しました')
+  }
+
+  async function deletePaymentMethod(id: string) {
+    await budgetDb.deletePaymentMethod(id)
+    setPaymentMethods((current) => current.filter((method) => method.id !== id))
+    showToast('支払い方法を削除しました')
+    return true
+  }
+
+  function exportCsv() {
+    if (!expenses.length) {
+      showToast('出力できる支出データがありません')
+      return
+    }
+    const blob = new Blob([`\uFEFF${expensesToCsv(expenses, categories)}`], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `yohaku-expenses-${new Date().toISOString().slice(0, 10)}.csv`
+    anchor.click()
+    URL.revokeObjectURL(url)
+    showToast('CSVを書き出しました')
+  }
+
+  if (loading) {
+    return (
+      <div className="loading-screen">
+        <div className="brand-mark">余</div>
+        <p>家計をひらいています</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <button className="brand" onClick={() => setView('dashboard')} aria-label="ホームへ">
+          <span className="brand-mark">余</span>
+          <span><strong>余白</strong><small>BUDGET NOTE</small></span>
+        </button>
+        <nav aria-label="メインメニュー">
+          {navItems.map((item) => {
+            const Icon = item.icon
+            return (
+              <button key={item.id} className={view === item.id ? 'active' : ''} onClick={() => setView(item.id)}>
+                <Icon size={20} strokeWidth={1.8} />
+                <span>{item.label}</span>
+              </button>
+            )
+          })}
+        </nav>
+        <p className="privacy-note">すべてのデータは<br />この端末だけに保存されます</p>
+      </aside>
+
+      <main className="main-content">
+        {view === 'dashboard' && (
+          <Dashboard expenses={expenses} categories={categories} budgets={budgets} onNavigate={setView} onDeleteExpense={deleteExpense} />
+        )}
+        {view === 'expense' && (
+          <ExpenseForm categories={categories} paymentMethods={paymentMethods} onSave={addExpense} />
+        )}
+        {view === 'budget' && (
+          <BudgetView categories={categories} budgets={budgets} expenses={expenses} onSave={saveBudgets} />
+        )}
+        {view === 'settings' && (
+          <SettingsView
+            categories={categories}
+            paymentMethods={paymentMethods}
+            expenseCount={expenses.length}
+            onAddCategory={addCategory}
+            onRenameCategory={renameCategory}
+            onDeleteCategory={deleteCategory}
+            onAddPaymentMethod={addPaymentMethod}
+            onRenamePaymentMethod={renamePaymentMethod}
+            onDeletePaymentMethod={deletePaymentMethod}
+            onExportCsv={exportCsv}
+          />
+        )}
+      </main>
+
+      <nav className="bottom-nav" aria-label="メインメニュー">
+        {navItems.map((item) => {
+          const Icon = item.icon
+          return (
+            <button key={item.id} className={view === item.id ? 'active' : ''} onClick={() => setView(item.id)}>
+              <Icon size={21} strokeWidth={1.8} />
+              <span>{item.label}</span>
+            </button>
+          )
+        })}
+      </nav>
+
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  )
+}
