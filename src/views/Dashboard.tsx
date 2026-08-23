@@ -33,7 +33,7 @@ export default function Dashboard({ expenses, categories, budgets, onNavigate, o
   const recentExpenses = monthExpenses.slice().sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).slice(0, 6)
 
   async function confirmDelete(expense: Expense) {
-    const label = expense.memo || categoryName.get(expense.categoryId) || 'この支出'
+    const label = expense.place || expense.memo || categoryName.get(expense.categoryId) || 'この支出'
     if (window.confirm(`「${label}」を削除しますか？`)) await onDeleteExpense(expense.id)
   }
 
@@ -114,14 +114,14 @@ export default function Dashboard({ expenses, categories, budgets, onNavigate, o
                 <article className="expense-row" key={expense.id}>
                   <div className="expense-icon"><TrendingDown size={18} /></div>
                   <div className="expense-copy">
-                    <strong>{expense.memo || categoryName.get(expense.categoryId) || '支出'}</strong>
-                    <span>{formatDate(expense.date)} · {categoryName.get(expense.categoryId) || '削除済み'}{expense.paymentMethod ? ` · ${expense.paymentMethod}` : ''}</span>
+                    <strong>{expense.place || expense.memo || categoryName.get(expense.categoryId) || '支出'}</strong>
+                    <span>{formatDate(expense.date)} · {categoryName.get(expense.categoryId) || '削除済み'}{expense.place && expense.memo ? ` · ${expense.memo}` : ''}{expense.paymentMethod ? ` · ${expense.paymentMethod}` : ''}</span>
                   </div>
                   <div className="expense-value">
                     <strong>-{yen(netAmount(expense))}</strong>
                     {expense.refundAmount > 0 && <span>返金 {yen(expense.refundAmount)}</span>}
                   </div>
-                  <button className="delete-icon" onClick={() => confirmDelete(expense)} aria-label={`${expense.memo || '支出'}を削除`}><Trash2 size={16} /></button>
+                  <button className="delete-icon" onClick={() => confirmDelete(expense)} aria-label={`${expense.place || expense.memo || '支出'}を削除`}><Trash2 size={16} /></button>
                 </article>
               ))}
             </div>

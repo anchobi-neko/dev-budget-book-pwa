@@ -13,6 +13,7 @@ export interface Expense {
   date: string
   amount: number
   categoryId: string
+  place?: string
   paymentMethod: string
   memo: string
   refundAmount: number

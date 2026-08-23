@@ -13,6 +13,7 @@ export default function ExpenseForm({ categories, paymentMethods, onSave }: Expe
   const [amount, setAmount] = useState('')
   const [categoryId, setCategoryId] = useState(categories[0]?.id ?? '')
   const [date, setDate] = useState(localDateString())
+  const [place, setPlace] = useState('')
   const [memo, setMemo] = useState('')
   const [paymentMethod, setPaymentMethod] = useState(paymentMethods[0]?.name ?? '')
   const [splitEnabled, setSplitEnabled] = useState(false)
@@ -40,6 +41,7 @@ export default function ExpenseForm({ categories, paymentMethods, onSave }: Expe
         date,
         amount: Math.round(amountNumber),
         categoryId,
+        place: place.trim(),
         paymentMethod,
         memo: memo.trim(),
         refundAmount: Math.round(refundNumber),
@@ -101,6 +103,10 @@ export default function ExpenseForm({ categories, paymentMethods, onSave }: Expe
         </section>
 
         <section className="form-card form-grid">
+          <label className="field full-field">
+            <span>どこで使った？ <small>任意</small></span>
+            <input type="text" value={place} onChange={(event) => setPlace(event.target.value)} placeholder="例：成城石井、Amazon、新宿店" maxLength={80} autoComplete="organization" />
+          </label>
           <label className="field">
             <span>日付</span>
             <input type="date" value={date} onChange={(event) => setDate(event.target.value)} required />
@@ -114,7 +120,7 @@ export default function ExpenseForm({ categories, paymentMethods, onSave }: Expe
           </label>
           <label className="field full-field">
             <span>メモ <small>任意</small></span>
-            <input type="text" value={memo} onChange={(event) => setMemo(event.target.value)} placeholder="例：友人と居酒屋" maxLength={80} />
+            <input type="text" value={memo} onChange={(event) => setMemo(event.target.value)} placeholder="例：友人との夕食、日用品の買い足し" maxLength={80} />
           </label>
         </section>
 
