@@ -1,7 +1,17 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Check, PiggyBank, Sparkles } from 'lucide-react'
 import type { Budget, Category, Expense } from '../types'
-import { categoryColors, currentMonth, formatMonth, netAmount, yen } from '../utils'
+import {
+  categoryColorMap,
+  currentMonth,
+  digitsOnly,
+  formatDigits,
+  formatMonth,
+  netAmount,
+  previousBudgetMonth,
+  sortCategoriesByUsage,
+  yen
+} from '../utils'
 
 interface BudgetViewProps {
   categories: Category[]
@@ -10,19 +20,30 @@ interface BudgetViewProps {
   onSave: (month: string, values: Record<string, number>) => Promise<void>
 }
 
+function valuesFor(categories: Category[], budgets: Budget[], month: string): Record<string, string> {
+  return Object.fromEntries(categories.map((category) => {
+    const budget = budgets.find((item) => item.month === month && item.categoryId === category.id)
+    return [category.id, budget?.amount ? String(budget.amount) : '']
+  }))
+}
+
 export default function BudgetView({ categories, budgets, expenses, onSave }: BudgetViewProps) {
   const [month, setMonth] = useState(currentMonth())
   const [values, setValues] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
 
+  const orderedCategories = useMemo(() => sortCategoriesByUsage(categories, expenses), [categories, expenses])
+  const colors = useMemo(() => categoryColorMap(categories), [categories])
+  const saved = useMemo(() => valuesFor(categories, budgets, month), [categories, budgets, month])
+  const hasSaved = budgets.some((budget) => budget.month === month)
+  // まだ予算のない月は、直近の月の予算を下書きとして出す（保存するまで確定しない）
+  const draftSource = hasSaved ? null : previousBudgetMonth(budgets, month)
+
   useEffect(() => {
-    const monthValues: Record<string, string> = {}
-    categories.forEach((category) => {
-      const budget = budgets.find((item) => item.month === month && item.categoryId === category.id)
-      monthValues[category.id] = budget?.amount ? String(budget.amount) : ''
-    })
-    setValues(monthValues)
-  }, [month, budgets, categories])
+    setValues(draftSource ? valuesFor(categories, budgets, draftSource) : saved)
+  }, [saved, draftSource, categories, budgets])
+
+  const dirty = categories.some((category) => (Number(values[category.id]) || 0) !== (Number(saved[category.id]) || 0))
 
   const spentByCategory = useMemo(() => {
     const totals: Record<string, number> = {}
@@ -55,7 +76,7 @@ export default function BudgetView({ categories, budgets, expenses, onSave }: Bu
         </div>
         <label className="month-picker">
           <span>設定する月</span>
-          <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
+          <input type="month" value={month} onChange={(event) => setMonth(event.target.value || currentMonth())} />
         </label>
       </header>
 
@@ -72,30 +93,47 @@ export default function BudgetView({ categories, budgets, expenses, onSave }: Bu
             <span className="autosave-note"><Sparkles size={15} /> 未設定は ¥0</span>
           </div>
 
+          {draftSource && (
+            <p className="budget-draft-note">{formatMonth(draftSource)}の予算を下書きとして入れています。保存すると{formatMonth(month)}の予算になります。</p>
+          )}
+
           <div className="budget-input-list">
-            {categories.map((category, index) => {
+            {orderedCategories.map((category) => {
               const budgetAmount = Number(values[category.id]) || 0
               const spent = spentByCategory[category.id] || 0
               const rate = budgetAmount ? Math.round(spent / budgetAmount * 100) : 0
               return (
                 <label className="budget-input-row" key={category.id}>
                   <span className="budget-category">
-                    <i className="color-dot" style={{ background: categoryColors[index % categoryColors.length] }} />
+                    <i className="color-dot" style={{ background: colors.get(category.id) }} />
                     <span><strong>{category.name}</strong><small>{spent ? `${yen(spent)} 使用済み${budgetAmount ? ` · ${rate}%` : ''}` : 'まだ支出はありません'}</small></span>
                   </span>
-                  <span className="budget-currency-input"><i>¥</i><input type="number" inputMode="numeric" min="0" step="100" placeholder="0" value={values[category.id] ?? ''} onChange={(event) => setValues((current) => ({ ...current, [category.id]: event.target.value }))} /></span>
+                  <span className="budget-currency-input">
+                    <i>¥</i>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9,]*"
+                      placeholder="0"
+                      autoComplete="off"
+                      value={formatDigits(values[category.id] ?? '')}
+                      onChange={(event) => setValues((current) => ({ ...current, [category.id]: digitsOnly(event.target.value) }))}
+                    />
+                  </span>
                 </label>
               )
             })}
           </div>
         </section>
 
-        <div className="sticky-save">
-          <div><span>月間予算</span><strong>{yen(total)}</strong></div>
-          <button className="primary-button" type="submit" disabled={saving}>
-            {saving ? '保存しています…' : <><Check size={18} /> 予算を保存 <ArrowRight size={17} /></>}
-          </button>
-        </div>
+        {dirty && (
+          <div className="sticky-save">
+            <div><span>月間予算</span><strong>{yen(total)}</strong></div>
+            <button className="primary-button" type="submit" disabled={saving}>
+              {saving ? '保存しています…' : <><Check size={18} /> 予算を保存 <ArrowRight size={17} /></>}
+            </button>
+          </div>
+        )}
       </form>
     </div>
   )

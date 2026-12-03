@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { ArrowRight, Plus, Trash2, TrendingDown, WalletCards } from 'lucide-react'
+import { ArrowRight, ChevronDown, Plus, Trash2, TrendingDown, WalletCards } from 'lucide-react'
 import type { Budget, Category, Expense, ViewName } from '../types'
-import { categoryColors, currentMonth, formatDate, formatMonth, netAmount, yen } from '../utils'
+import { categoryColorMap, currentMonth, formatDate, formatMonth, netAmount, yen } from '../utils'
 
 interface DashboardProps {
   expenses: Expense[]
@@ -13,6 +13,8 @@ interface DashboardProps {
 
 export default function Dashboard({ expenses, categories, budgets, onNavigate, onDeleteExpense }: DashboardProps) {
   const [month, setMonth] = useState(currentMonth())
+  const [showUnused, setShowUnused] = useState(false)
+  const colors = useMemo(() => categoryColorMap(categories), [categories])
   const monthExpenses = useMemo(() => expenses.filter((expense) => expense.date.startsWith(month)), [expenses, month])
   const monthBudgets = useMemo(() => budgets.filter((budget) => budget.month === month), [budgets, month])
   const totalBudget = monthBudgets.reduce((sum, budget) => sum + budget.amount, 0)
@@ -22,13 +24,18 @@ export default function Dashboard({ expenses, categories, budgets, onNavigate, o
   const ringRate = Math.min(rate, 100)
   const categoryName = new Map(categories.map((category) => [category.id, category.name]))
 
-  const categoryStats = categories.map((category, index) => {
+  const categoryStats = categories.map((category) => {
     const budget = monthBudgets.find((item) => item.categoryId === category.id)?.amount ?? 0
     const spent = monthExpenses
       .filter((expense) => expense.categoryId === category.id)
       .reduce((sum, expense) => sum + netAmount(expense), 0)
-    return { category, budget, spent, remaining: budget - spent, rate: budget > 0 ? Math.round((spent / budget) * 100) : 0, color: categoryColors[index % categoryColors.length] }
+    return { category, budget, spent, remaining: budget - spent, rate: budget > 0 ? Math.round((spent / budget) * 100) : 0, color: colors.get(category.id) }
   }).filter((item) => item.budget > 0 || item.spent > 0)
+
+  // 使ったカテゴリを金額の大きい順に。予算だけあってまだ使っていないカテゴリは畳んでおく
+  const usedStats = categoryStats.filter((item) => item.spent > 0).sort((a, b) => b.spent - a.spent)
+  const unusedStats = categoryStats.filter((item) => item.spent === 0)
+  const visibleStats = showUnused ? [...usedStats, ...unusedStats] : usedStats
 
   const recentExpenses = monthExpenses.slice().sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).slice(0, 6)
 
@@ -55,17 +62,14 @@ export default function Dashboard({ expenses, categories, budgets, onNavigate, o
           <span className="summary-label">{formatMonth(month)}、あと使える金額</span>
           <strong className={remaining < 0 ? 'negative' : ''}>{yen(remaining)}</strong>
           <p>{totalBudget ? `予算 ${yen(totalBudget)} のうち ${yen(totalSpent)} を使いました` : '予算を設定すると、残りの金額がここに表示されます'}</p>
-          <button className="text-link inverse" onClick={() => onNavigate(totalBudget ? 'expense' : 'budget')}>
-            {totalBudget ? '支出を記録する' : '今月の予算を設定する'} <ArrowRight size={17} />
-          </button>
+          {!totalBudget && (
+            <button className="text-link inverse" onClick={() => onNavigate('budget')}>
+              今月の予算を設定する <ArrowRight size={17} />
+            </button>
+          )}
         </div>
         <div className="progress-ring" style={{ '--progress': `${ringRate * 3.6}deg` } as React.CSSProperties} aria-label={`予算消化率 ${rate}%`}>
           <div><strong>{rate}%</strong><span>消化</span></div>
-        </div>
-        <div className="summary-metrics">
-          <div><span>月間予算</span><strong>{yen(totalBudget)}</strong></div>
-          <div><span>実質支出</span><strong>{yen(totalSpent)}</strong></div>
-          <div><span>残予算</span><strong className={remaining < 0 ? 'negative' : ''}>{yen(remaining)}</strong></div>
         </div>
       </section>
 
@@ -78,7 +82,8 @@ export default function Dashboard({ expenses, categories, budgets, onNavigate, o
 
           {categoryStats.length ? (
             <div className="category-list">
-              {categoryStats.map((item) => (
+              {!usedStats.length && <p className="category-note">今月はまだ使っていません</p>}
+              {visibleStats.map((item) => (
                 <article className="category-row" key={item.category.id}>
                   <div className="category-row-top">
                     <div className="category-title"><span className="color-dot" style={{ background: item.color }} />{item.category.name}</div>
@@ -91,6 +96,12 @@ export default function Dashboard({ expenses, categories, budgets, onNavigate, o
                   </div>
                 </article>
               ))}
+              {unusedStats.length > 0 && (
+                <button className="show-unused" onClick={() => setShowUnused((value) => !value)} aria-expanded={showUnused}>
+                  {showUnused ? 'まだ使っていないカテゴリを隠す' : `まだ使っていないカテゴリ（${unusedStats.length}）`}
+                  <ChevronDown size={15} />
+                </button>
+              )}
             </div>
           ) : (
             <div className="empty-state compact-empty">
@@ -105,7 +116,6 @@ export default function Dashboard({ expenses, categories, budgets, onNavigate, o
         <section className="content-card recent-section">
           <div className="section-heading">
             <div><span className="eyebrow">RECENT</span><h2>最近の支出</h2></div>
-            <button className="round-add" onClick={() => onNavigate('expense')} aria-label="支出を追加"><Plus size={19} /></button>
           </div>
 
           {recentExpenses.length ? (
@@ -135,8 +145,6 @@ export default function Dashboard({ expenses, categories, budgets, onNavigate, o
           )}
         </section>
       </div>
-
-      <button className="mobile-fab" onClick={() => onNavigate('expense')}><Plus size={21} /> 支出を記録</button>
     </div>
   )
 }
