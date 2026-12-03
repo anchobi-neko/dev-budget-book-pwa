@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { BarChart3, CircleDollarSign, Plus, SlidersHorizontal } from 'lucide-react'
 import { budgetDb, DEFAULT_CATEGORIES } from './db'
-import type { Budget, Category, Expense, PaymentMethod, ViewName } from './types'
+import type { BackupData, Budget, Category, Expense, PaymentMethod, ViewName } from './types'
 import { createBackup, readBackupFile } from './backup'
 import { expensesToCsv } from './utils'
+import { fetchSnapshot, loadLastSyncedAt, loadSyncSettings, pushSnapshot, saveSyncSettings, type SyncSettings, type SyncStatus } from './sync'
 import Dashboard from './views/Dashboard'
 import ExpenseForm from './views/ExpenseForm'
 import BudgetView from './views/BudgetView'
@@ -33,6 +34,58 @@ export default function App() {
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([])
   const [loading, setLoading] = useState(true)
   const [toast, setToast] = useState('')
+  const [syncSettings, setSyncSettings] = useState<SyncSettings | null>(loadSyncSettings)
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() => {
+    const at = loadLastSyncedAt()
+    return syncSettings && at ? { kind: 'ok', at } : { kind: 'off' }
+  })
+  const latestData = useRef<BackupData>({ expenses: [], categories: [], budgets: [], paymentMethods: [] })
+  latestData.current = { expenses, categories, budgets, paymentMethods }
+  const syncRunning = useRef(false)
+  const syncPending = useRef(false)
+
+  const runSync = useCallback(async (): Promise<SyncStatus | null> => {
+    if (!syncSettings) return null
+    if (!navigator.onLine) {
+      setSyncStatus({ kind: 'offline' })
+      return null
+    }
+    if (syncRunning.current) {
+      syncPending.current = true
+      return null
+    }
+    syncRunning.current = true
+    setSyncStatus({ kind: 'syncing' })
+    let result: SyncStatus
+    try {
+      result = await pushSnapshot(syncSettings, latestData.current)
+    } catch (error) {
+      result = { kind: 'error', message: error instanceof Error ? error.message : '同期に失敗しました' }
+    } finally {
+      syncRunning.current = false
+    }
+    setSyncStatus(result)
+    if (syncPending.current) {
+      syncPending.current = false
+      void runSync()
+    }
+    return result
+  }, [syncSettings])
+
+  // データが変わるたびに、少し待ってからクラウドの写しを更新する
+  useEffect(() => {
+    if (loading || !syncSettings) return
+    const timer = window.setTimeout(() => void runSync(), 1500)
+    return () => window.clearTimeout(timer)
+  }, [loading, syncSettings, expenses, categories, budgets, paymentMethods, runSync])
+
+  // オフライン中の変更は、通信が戻ったときに送る
+  useEffect(() => {
+    if (!syncSettings) return
+    const onOnline = () => void runSync()
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [syncSettings, runSync])
 
   useEffect(() => {
     navigator.storage?.persist?.().catch(() => false)
@@ -179,18 +232,55 @@ export default function App() {
     showToast('バックアップを書き出しました')
   }
 
+  function applyAllData(data: BackupData) {
+    setExpenses(data.expenses)
+    setCategories(sortCategories(data.categories))
+    setBudgets(data.budgets)
+    setPaymentMethods(data.paymentMethods.slice().sort((a, b) => a.name.localeCompare(b.name, 'ja')))
+  }
+
   async function importBackup(file: File) {
     try {
       const data = await readBackupFile(file)
       await budgetDb.replaceAllData(data)
-      setExpenses(data.expenses)
-      setCategories(sortCategories(data.categories))
-      setBudgets(data.budgets)
-      setPaymentMethods(data.paymentMethods.sort((a, b) => a.name.localeCompare(b.name, 'ja')))
+      applyAllData(data)
       showToast('バックアップから復元しました')
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'バックアップを復元できませんでした')
       throw error
+    }
+  }
+
+  async function connectSync(settings: SyncSettings) {
+    const result = await pushSnapshot(settings, latestData.current)
+    if (result.kind === 'error' && !result.refusedEmpty) throw new Error(result.message)
+    saveSyncSettings(settings)
+    setSyncSettings(settings)
+    setSyncStatus(result)
+    showToast(result.kind === 'error' ? result.message : 'Claude連携をオンにしました')
+  }
+
+  function disconnectSync() {
+    saveSyncSettings(null)
+    setSyncSettings(null)
+    setSyncStatus({ kind: 'off' })
+    showToast('Claude連携をオフにしました')
+  }
+
+  async function syncNow() {
+    const result = await runSync()
+    if (result?.kind === 'ok') showToast('クラウドの写しを更新しました')
+  }
+
+  async function restoreFromCloud() {
+    if (!syncSettings) return
+    try {
+      const data = await fetchSnapshot(syncSettings)
+      await budgetDb.replaceAllData(data)
+      applyAllData(data)
+      showToast('クラウドから復元しました')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'クラウドから復元できませんでした')
     }
   }
 
@@ -221,7 +311,9 @@ export default function App() {
             )
           })}
         </nav>
-        <p className="privacy-note">すべてのデータは<br />この端末だけに保存されます</p>
+        <p className="privacy-note">{syncSettings
+          ? <>データは端末に保存し、<br />Claude用の写しをクラウドに送ります</>
+          : <>すべてのデータは<br />この端末だけに保存されます</>}</p>
       </aside>
 
       <main className="main-content">
@@ -248,6 +340,12 @@ export default function App() {
             onExportCsv={exportCsv}
             onExportBackup={exportBackup}
             onImportBackup={importBackup}
+            syncSettings={syncSettings}
+            syncStatus={syncStatus}
+            onConnectSync={connectSync}
+            onDisconnectSync={disconnectSync}
+            onSyncNow={syncNow}
+            onRestoreFromCloud={restoreFromCloud}
           />
         )}
       </main>

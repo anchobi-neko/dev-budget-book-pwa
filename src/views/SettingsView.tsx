@@ -1,6 +1,7 @@
 import { ChangeEvent, FormEvent, useRef, useState } from 'react'
-import { Archive, Check, ChevronRight, Download, FileUp, HardDrive, Home, Pencil, Plus, ShieldCheck, Trash2, X } from 'lucide-react'
+import { Archive, Check, ChevronRight, CloudDownload, Copy, Download, FileUp, HardDrive, Home, Pencil, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2, Unplug, X } from 'lucide-react'
 import type { Category, PaymentMethod } from '../types'
+import { normalizeEndpoint, type SyncSettings, type SyncStatus } from '../sync'
 
 interface SettingsViewProps {
   categories: Category[]
@@ -15,6 +16,12 @@ interface SettingsViewProps {
   onExportCsv: () => void
   onExportBackup: () => Promise<void>
   onImportBackup: (file: File) => Promise<void>
+  syncSettings: SyncSettings | null
+  syncStatus: SyncStatus
+  onConnectSync: (settings: SyncSettings) => Promise<void>
+  onDisconnectSync: () => void
+  onSyncNow: () => Promise<void>
+  onRestoreFromCloud: () => Promise<void>
 }
 
 interface EditableListProps {
@@ -111,6 +118,124 @@ function EditableList({ items, addLabel, placeholder, onAdd, onRename, onDelete 
   )
 }
 
+function formatSyncedAt(iso: string): string {
+  return new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
+}
+
+function syncStatusText(status: SyncStatus): string {
+  switch (status.kind) {
+    case 'off': return 'まだ同期していません'
+    case 'syncing': return '同期しています…'
+    case 'ok': return `${formatSyncedAt(status.at)} に同期済み`
+    case 'offline': return 'オフラインです。通信が戻ったら同期します'
+    case 'error': return '同期できませんでした'
+  }
+}
+
+interface SyncCardProps {
+  settings: SyncSettings | null
+  status: SyncStatus
+  onConnect: (settings: SyncSettings) => Promise<void>
+  onDisconnect: () => void
+  onSyncNow: () => Promise<void>
+  onRestore: () => Promise<void>
+}
+
+function SyncCard({ settings, status, onConnect, onDisconnect, onSyncNow, onRestore }: SyncCardProps) {
+  const [endpoint, setEndpoint] = useState('')
+  const [token, setToken] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [copied, setCopied] = useState(false)
+
+  async function handleConnect(event: FormEvent) {
+    event.preventDefault()
+    const url = normalizeEndpoint(endpoint)
+    if (!/^https?:\/\//.test(url) || !token.trim()) {
+      setError('URLと同期キーを入力してください')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      await onConnect({ endpoint: url, token: token.trim() })
+      setToken('')
+    } catch (connectError) {
+      setError(connectError instanceof Error ? connectError.message : '接続できませんでした')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true)
+    try {
+      await action()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function copyMcpUrl() {
+    if (!settings) return
+    await navigator.clipboard?.writeText(`${settings.endpoint}/mcp`)
+    setCopied(true)
+    window.setTimeout(() => setCopied(false), 1800)
+  }
+
+  return (
+    <section className="content-card settings-card sync-card">
+      <div className="settings-card-heading">
+        <div className="settings-icon"><Sparkles size={19} /></div>
+        <div><h2>Claude連携</h2><p>{settings ? syncStatusText(status) : 'Claudeから家計簿を読めるよう、クラウドに写しを送ります'}</p></div>
+      </div>
+
+      {settings ? (
+        <>
+          {status.kind === 'error' && <p className="sync-error" role="alert">{status.message}</p>}
+          <button className="settings-menu-row" onClick={() => run(onSyncNow)} disabled={busy || status.kind === 'syncing'}>
+            <span className="settings-menu-icon"><RefreshCw size={18} /></span>
+            <span><strong>今すぐ同期</strong><small>記録や予算を変えると自動で同期します</small></span>
+            <ChevronRight size={18} />
+          </button>
+          <button className="settings-menu-row" onClick={copyMcpUrl}>
+            <span className="settings-menu-icon">{copied ? <Check size={18} /> : <Copy size={18} />}</span>
+            <span><strong>{copied ? 'コピーしました' : 'Claudeに登録するURLをコピー'}</strong><small className="sync-url">{settings.endpoint}/mcp</small></span>
+            <ChevronRight size={18} />
+          </button>
+          <button
+            className="settings-menu-row"
+            onClick={() => window.confirm('端末のデータを、クラウドの写しで置き換えますか？') && run(onRestore)}
+            disabled={busy}
+          >
+            <span className="settings-menu-icon"><CloudDownload size={18} /></span>
+            <span><strong>クラウドから復元</strong><small>端末のデータが消えたときに、クラウドの写しから戻します</small></span>
+            <ChevronRight size={18} />
+          </button>
+          <button className="settings-menu-row" onClick={() => window.confirm('Claude連携をオフにしますか？クラウドの写しは残ります。') && onDisconnect()}>
+            <span className="settings-menu-icon"><Unplug size={18} /></span>
+            <span><strong>連携をオフにする</strong><small>この端末から同期しなくなります</small></span>
+            <ChevronRight size={18} />
+          </button>
+        </>
+      ) : (
+        <form className="sync-form" onSubmit={handleConnect}>
+          <label>
+            <span>同期先のURL</span>
+            <input value={endpoint} onChange={(event) => setEndpoint(event.target.value)} placeholder="https://yohaku-budget-api.xxx.workers.dev" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+          </label>
+          <label>
+            <span>同期キー</span>
+            <input value={token} onChange={(event) => setToken(event.target.value)} type="password" autoComplete="off" placeholder="SYNC_TOKEN" />
+          </label>
+          {error && <p className="sync-error" role="alert">{error}</p>}
+          <button className="primary-button small" type="submit" disabled={busy}>{busy ? '接続しています…' : '接続して同期する'}</button>
+        </form>
+      )}
+    </section>
+  )
+}
+
 export default function SettingsView(props: SettingsViewProps) {
   const backupInput = useRef<HTMLInputElement>(null)
   const [restoring, setRestoring] = useState(false)
@@ -196,9 +321,20 @@ export default function SettingsView(props: SettingsViewProps) {
           </button>
           <div className="privacy-panel">
             <ShieldCheck size={20} />
-            <div><strong>通常は外部送信なし</strong><p>普段の家計データは端末内だけに保存されます。バックアップ時のみ、あなたが選んだ保存先へファイルを渡します。</p></div>
+            {props.syncSettings
+              ? <div><strong>端末が正本、クラウドは写し</strong><p>家計データは端末に保存し、Claudeが読めるよう同じ内容をあなたのCloudflareに送ります。</p></div>
+              : <div><strong>通常は外部送信なし</strong><p>普段の家計データは端末内だけに保存されます。バックアップ時のみ、あなたが選んだ保存先へファイルを渡します。</p></div>}
           </div>
         </section>
+
+        <SyncCard
+          settings={props.syncSettings}
+          status={props.syncStatus}
+          onConnect={props.onConnectSync}
+          onDisconnect={props.onDisconnectSync}
+          onSyncNow={props.onSyncNow}
+          onRestore={props.onRestoreFromCloud}
+        />
 
         <section className="content-card settings-card install-card">
           <div className="settings-card-heading">

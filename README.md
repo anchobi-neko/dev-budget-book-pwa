@@ -1,6 +1,6 @@
 # 余白 — 予算と支出の管理
 
-月次予算に対する支出と残予算を、端末内だけで管理する個人向けPWAです。
+月次予算に対する支出と残予算を管理する個人向けPWAです。データは端末に保存し、オプションでClaudeから読めるようCloudflare D1に写しを送れます。
 
 ## 主な機能
 
@@ -11,6 +11,7 @@
 - 支出データのCSV出力
 - 支出・予算・設定を含む全データのファイルバックアップと復元
 - IndexedDBへのローカル保存、オフライン利用
+- Claude連携：Cloudflare Worker + D1 に写しを同期し、Claude（Duet・claude.ai）からMCPで読み取り（[worker/README.md](worker/README.md)）
 
 ## 開発
 
