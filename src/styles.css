@@ -329,7 +329,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .field { min-width: 0; display: grid; gap: 8px; color: var(--ink); font-size: 11px; }
 .field > span { font-weight: 600; }
 .field small { color: var(--muted); font-weight: 400; }
-.field input, .field select, .editable-row input, .add-row input {
+.field input, .field select, .editable-row input, .add-row input, .sync-form input {
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -457,6 +457,14 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .privacy-panel svg { flex: 0 0 auto; margin-top: 1px; }
 .privacy-panel strong { display: block; font-size: 10px; }
 .privacy-panel p { margin: 4px 0 0; color: #667c73; font-size: 8px; line-height: 1.65; }
+.sync-form { display: grid; gap: 12px; }
+.sync-form label { display: grid; gap: 6px; }
+.sync-form label span { color: var(--muted); font-size: 9px; font-weight: 600; }
+.sync-form input { min-height: 42px; min-width: 0; }
+.sync-form .primary-button { justify-self: start; }
+.sync-error { margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; background: #f6e5e1; color: var(--danger); font-size: 9px; line-height: 1.6; }
+.sync-form .sync-error { margin: 0; }
+.sync-url { overflow-wrap: anywhere; }
 .install-steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
 .install-steps li { display: flex; align-items: center; gap: 10px; }
 .install-steps span { width: 25px; height: 25px; border-radius: 50%; background: #edede8; display: grid; place-items: center; color: var(--green); font-size: 9px; font-weight: 700; }

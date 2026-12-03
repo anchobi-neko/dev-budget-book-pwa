@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "yohaku-budget-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  "vars": {
+    "ALLOWED_ORIGINS": "https://anchobi-neko.github.io,http://localhost:5173,http://localhost:4173"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "yohaku-budget",
+      "database_id": "a4a113e5-f838-4c97-a557-ade32fdfb4f2",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
