@@ -3,7 +3,7 @@ import { BarChart3, CircleDollarSign, Plus, SlidersHorizontal } from 'lucide-rea
 import { budgetDb, DEFAULT_CATEGORIES } from './db'
 import type { BackupData, Budget, Category, Expense, PaymentMethod, ViewName } from './types'
 import { createBackup, readBackupFile } from './backup'
-import { expensesToCsv } from './utils'
+import { currentMonth, expensesToCsv, formatMonth, previousBudgetMonth } from './utils'
 import { fetchSnapshot, loadLastSyncedAt, loadSyncSettings, pushSnapshot, saveSyncSettings, type SyncSettings, type SyncStatus } from './sync'
 import Dashboard from './views/Dashboard'
 import ExpenseForm from './views/ExpenseForm'
@@ -94,15 +94,35 @@ export default function App() {
       budgetDb.getCategories(),
       budgetDb.getBudgets(),
       budgetDb.getPaymentMethods()
-    ]).then(([expenseData, categoryData, budgetData, paymentData]) => {
+    ]).then(async ([expenseData, categoryData, budgetData, paymentData]) => {
       setExpenses(expenseData)
       setCategories(sortCategories(categoryData))
-      setBudgets(budgetData)
+      setBudgets(await carryOverBudgets(budgetData, categoryData))
       setPaymentMethods(paymentData.sort((a, b) => a.name.localeCompare(b.name, 'ja')))
     }).catch(() => {
       showToast('データを読み込めませんでした')
     }).finally(() => setLoading(false))
   }, [])
+
+  // 新しい月に予算がまだなければ、直近の月の予算をそのまま引き継ぐ（月初に打ち直さなくて済むように）
+  async function carryOverBudgets(budgetData: Budget[], categoryData: Category[]): Promise<Budget[]> {
+    const month = currentMonth()
+    if (budgetData.some((budget) => budget.month === month)) return budgetData
+    const source = previousBudgetMonth(budgetData, month)
+    if (!source) return budgetData
+    const categoryIds = new Set(categoryData.map((category) => category.id))
+    const carried = budgetData
+      .filter((budget) => budget.month === source && categoryIds.has(budget.categoryId) && budget.amount > 0)
+      .map((budget) => ({ ...budget, id: `${month}_${budget.categoryId}`, month }))
+    if (!carried.length) return budgetData
+    try {
+      await Promise.all(carried.map((budget) => budgetDb.saveBudget(budget)))
+    } catch {
+      return budgetData
+    }
+    showToast(`${formatMonth(source)}の予算を${formatMonth(month)}に引き継ぎました`)
+    return [...budgetData, ...carried]
+  }
 
   function showToast(message: string) {
     setToast(message)
@@ -321,7 +341,7 @@ export default function App() {
           <Dashboard expenses={expenses} categories={categories} budgets={budgets} onNavigate={setView} onDeleteExpense={deleteExpense} />
         )}
         {view === 'expense' && (
-          <ExpenseForm categories={categories} paymentMethods={paymentMethods} onSave={addExpense} />
+          <ExpenseForm categories={categories} paymentMethods={paymentMethods} expenses={expenses} onSave={addExpense} />
         )}
         {view === 'budget' && (
           <BudgetView categories={categories} budgets={budgets} expenses={expenses} onSave={saveBudgets} />
